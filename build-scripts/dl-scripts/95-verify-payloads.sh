@@ -61,9 +61,9 @@ log "--- aria2-next + bundled TLS ---"
 PYTHON_ARCHIVE="$JNI_ROOT/$DEVICE_ABI/libpython.tar.xz.so"
 require_file "$PYTHON_ARCHIVE" "Python runtime archive for $DEVICE_ABI"
 PY_LIBS_STAGE="$(mktemp -d)"
-tar -xJf "$PYTHON_ARCHIVE" --wildcards \
+tar -xJf "$PYTHON_ARCHIVE" -C "$PY_LIBS_STAGE" --wildcards \
   'usr/lib/libcrypto.so*' 'usr/lib/libssl.so*' 'usr/lib/libsqlite3.so*' \
-  'usr/lib/libexpat.so*' 'usr/lib/libz.so*' -C "$PY_LIBS_STAGE"
+  'usr/lib/libexpat.so*' 'usr/lib/libz.so*'
 for so_name in libcrypto.so.3 libssl.so.3 libsqlite3.so libexpat.so.1 libz.so.1; do
   so_real="$(readlink -f "$PY_LIBS_STAGE/usr/lib/$so_name")"
   require_file "$so_real" "$so_name in libpython.tar.xz.so"

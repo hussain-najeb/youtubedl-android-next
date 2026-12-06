@@ -211,6 +211,7 @@ build_cffi_termux_fallback() {
   local abi="$1"
   local termux_arch; termux_arch="$(abi_termux_arch "$abi")"
 
+  rm -rf "$WHEELHOUSE_DIR/cffi-$abi"
   log "Building CFFI for $abi ($termux_arch) with Termux cross-Python"
   generate_termux_cffi_package
   termux_build_package "$termux_arch" python-cffi-android
@@ -250,12 +251,7 @@ build_cffi_termux_fallback() {
 
 build_cffi_for_abi() {
   local abi="$1"
-  local cibw_arch; cibw_arch="$(abi_cibw_arch "$abi")"
-  if [ -n "$cibw_arch" ]; then
-    build_cffi_cibuildwheel "$abi" "$cibw_arch"
-  else
-    build_cffi_termux_fallback "$abi"
-  fi
+  build_cffi_termux_fallback "$abi"
 }
 
 fetch_cffi_source

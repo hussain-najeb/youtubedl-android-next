@@ -26,18 +26,16 @@ fi
 : "${ANDROID_SDK_ROOT:=$HOME/Android/Sdk}"
 
 : "${TERMUX_NDK_ROOT:=$BASE_DIR/android-ndk-r30}"
-: "${TERMUX_NDK_CONTAINER_ROOT:=/opt/downmuxer/android-ndk-r30}"
 
 : "${TERMUX_JAVA_HOME:=}"
 if [ -z "$TERMUX_JAVA_HOME" ]; then
   _downmuxer_java_bin="$(command -v java 2>/dev/null || true)"
-  [ -n "$_downmuxer_java_bin" ] || { echo "[FAIL] required command not found: java" >&2; read -r -p "Press Enter to exit..." _; exit 1; }
+  [ -n "$_downmuxer_java_bin" ] || { echo "[FAIL] required command not found: java" >&2; exit 1; }
   _downmuxer_java_bin="$(readlink -f "$_downmuxer_java_bin")"
   TERMUX_JAVA_HOME="$(dirname "$(dirname "$_downmuxer_java_bin")")"
 fi
 [ -x "$TERMUX_JAVA_HOME/bin/java" ] || {
   echo "[FAIL] TERMUX_JAVA_HOME does not contain an executable bin/java: $TERMUX_JAVA_HOME" >&2
-  read -r -p "Press Enter to exit..." _
   exit 1
 }
 export TERMUX_JAVA_HOME
@@ -45,8 +43,6 @@ export JAVA_HOME="$TERMUX_JAVA_HOME"
 unset _downmuxer_java_bin
 
 : "${API_LEVEL:=24}"
-
-export CIBW_BUILD="${CIBW_BUILD:-cp314-*}"
 
 : "${ABIS:=arm64-v8a armeabi-v7a x86_64}"
 
@@ -68,31 +64,25 @@ export CIBW_BUILD="${CIBW_BUILD:-cp314-*}"
 : "${QUICKJS_NG_TAG:=v0.18.0}"
 : "${MUTAGEN_VERSION:=1.48.1}"
 : "${CERTIFI_VERSION:=2026.10.23}"
-: "${CIBUILDWHEEL_VERSION:=4.3.5}"
-: "${TERMUX_HOST_LLVM_MAJOR_VERSION:=21}"
+if [ -z "${TERMUX_HOST_LLVM_MAJOR_VERSION:-}" ]; then
+  for _llvm_ver in 21 20 19 18 17 16 15 14; do
+    if command -v "clang-${_llvm_ver}" >/dev/null 2>&1 && command -v "clang++-${_llvm_ver}" >/dev/null 2>&1; then
+      TERMUX_HOST_LLVM_MAJOR_VERSION="$_llvm_ver"
+      break
+    fi
+  done
+  : "${TERMUX_HOST_LLVM_MAJOR_VERSION:=21}"
+  unset _llvm_ver
+fi
 : "${TERMUX_NDK_REVISION:=30.0.16248370}"
 : "${ARIA2_NEXT_VERSION:=3.0.10}"
 : "${ARIA2_NEXT_COMMIT:=6148910b42fd472e5155fb4539a18740df24e97d}"
-
-: "${TERMUX_BUILDER_IMAGE:=ghcr.io/termux/package-builder}"
-: "${TERMUX_BUILDER_IMAGE_DIGEST:=sha256:44999857244619e25bc8e3427904a16d36cc0c0e087704af039e5bdf94814ac9}"
-: "${TERMUX_BUILDER_IMAGE_NAME:=$TERMUX_BUILDER_IMAGE@$TERMUX_BUILDER_IMAGE_DIGEST}"
-: "${CONTAINER_NAME:=termux-package-builder-${TERMUX_PACKAGES_COMMIT:0:12}}"
-
-: "${TERMUX_DOCKER_RUN_EXTRA_ARGS:=}"
-TERMUX_DOCKER_RUN_EXTRA_ARGS="--volume ${TERMUX_NDK_ROOT}:${TERMUX_NDK_CONTAINER_ROOT}:ro,z ${TERMUX_DOCKER_RUN_EXTRA_ARGS}"
-
-: "${TERMUX_DOCKER_EXEC_EXTRA_ARGS:=}"
-TERMUX_DOCKER_EXEC_EXTRA_ARGS="--env NDK=${TERMUX_NDK_CONTAINER_ROOT} --env TERMUX_HOST_LLVM_MAJOR_VERSION=${TERMUX_HOST_LLVM_MAJOR_VERSION} ${TERMUX_DOCKER_EXEC_EXTRA_ARGS}"
-
-export TERMUX_DOCKER_RUN_EXTRA_ARGS
-export TERMUX_DOCKER_EXEC_EXTRA_ARGS
 
 mkdir -p "$WORK_ROOT" "$OUT_DIR" "$WHEELHOUSE_DIR"
 
 log()  { printf '\033[1;34m[%s]\033[0m %s\n' "$(date +%H:%M:%S)" "$*"; }
 warn() { printf '\033[1;33m[WARN]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[FAIL]\033[0m %s\n' "$*" >&2; read -r -p "Press Enter to exit..." _; exit 1; }
+die()  { printf '\033[1;31m[FAIL]\033[0m %s\n' "$*" >&2; exit 1; }
 
 reconstructed() { printf '\033[1;35m[RECONSTRUCTED]\033[0m %s\n' "$*"; }
 
@@ -194,10 +184,12 @@ termux_build_package() {
   require_dir "$TERMUX_PACKAGES_DIR" "set TERMUX_PACKAGES_DIR to your termux-packages checkout"
   (
     cd "$TERMUX_PACKAGES_DIR"
-    export TERMUX_JAVA_HOME TERMUX_BUILDER_IMAGE_NAME CONTAINER_NAME TERMUX_DOCKER_RUN_EXTRA_ARGS
+    export NDK="$TERMUX_NDK_ROOT"
+    export ANDROID_HOME="$ANDROID_SDK_ROOT"
+    export TERMUX_JAVA_HOME TERMUX_HOST_LLVM_MAJOR_VERSION
     # shellcheck disable=SC2030,SC2031
     export JAVA_HOME="$TERMUX_JAVA_HOME"
-    ./scripts/run-docker.sh ./build-package.sh -a "$termux_arch" "$@" "$pkg"
+    ./build-package.sh -a "$termux_arch" "$@" "$pkg"
   )
 }
 
@@ -207,9 +199,8 @@ echo_config_once() {
   log "ABIS=$ABIS"
   log "API_LEVEL=$API_LEVEL"
   log "TERMUX_PACKAGES_DIR=$TERMUX_PACKAGES_DIR"
-  log "TERMUX_BUILDER_IMAGE_NAME=$TERMUX_BUILDER_IMAGE_NAME"
-  log "CONTAINER_NAME=$CONTAINER_NAME"
-  log "TERMUX_NDK_CONTAINER_ROOT=$TERMUX_NDK_CONTAINER_ROOT"
+  log "TERMUX_NDK_ROOT=$TERMUX_NDK_ROOT"
+  log "TERMUX_HOST_LLVM_MAJOR_VERSION=$TERMUX_HOST_LLVM_MAJOR_VERSION"
 }
 
 relocate_termux_elf_runpaths() {

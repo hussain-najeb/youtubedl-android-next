@@ -204,6 +204,7 @@ MAKER_ABIS="${ABIS// /,}"
     "-abis=$MAKER_ABIS"
   )
 
+  ANDROID_SDK_HOME="$ANDROID_SDK_ROOT" \
   ANDROID_NDK_HOME="$TERMUX_NDK_ROOT" \
     ./ffmpeg-android-maker.sh "${maker_args[@]}"
 )

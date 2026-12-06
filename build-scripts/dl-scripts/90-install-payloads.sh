@@ -23,7 +23,6 @@ source "$SCRIPT_DIR/common.sh"
 : "${ONLY_CURL_CFFI:=0}"
 : "${REQUIRE_ALL_PAYLOADS:=0}"
 : "${STRICT_PARTIAL:=0}"
-: "${ALL_ABIS:=arm64-v8a armeabi-v7a x86_64}"
 
 if [ "$ONLY_LIBFFI" = "1" ] && [ "$ONLY_CFFI" != "1" ]; then
   warn "ONLY_LIBFFI set: implying ONLY_CFFI=1"
@@ -244,7 +243,7 @@ if (( ${#SKIPPED_COMPONENTS[@]} > 0 )) && ! any_only_selected && [ "$STRICT_PART
   die "STRICT_PARTIAL=1: refusing to proceed with missing OUT_DIR components (${#SKIPPED_COMPONENTS[@]} skipped) without explicit ONLY_* flags"
 fi
 
-for abi in $ALL_ABIS; do
+for abi in $ABIS; do
   dest="$(jni_root_for_abi "$abi")/$abi"
   for name in \
     libpython.so libpython.tar.xz.so libqjs-cli.so \
@@ -254,10 +253,20 @@ for abi in $ALL_ABIS; do
   done
 done
 
-log "Rebuilding :$MODULE and :$MODULE_X86_64 AARs"
-(cd "$YTDLP_ANDROID_DIR" && ./gradlew ":$MODULE:clean" ":$MODULE_X86_64:clean" && ./gradlew ":$MODULE:assembleRelease" ":$MODULE_X86_64:assembleRelease")
+GRADLE_CLEAN_TASKS=()
+GRADLE_ASSEMBLE_TASKS=()
+for abi in $ABIS; do
+  mod="$(module_for_abi "$abi")"
+  if [[ " ${GRADLE_CLEAN_TASKS[*]} " != *" :$mod:clean "* ]]; then
+    GRADLE_CLEAN_TASKS+=(":$mod:clean")
+    GRADLE_ASSEMBLE_TASKS+=(":$mod:assembleRelease")
+  fi
+done
 
-for abi in $ALL_ABIS; do
+log "Rebuilding AARs: ${GRADLE_ASSEMBLE_TASKS[*]}"
+(cd "$YTDLP_ANDROID_DIR" && ./gradlew "${GRADLE_CLEAN_TASKS[@]}" && ./gradlew "${GRADLE_ASSEMBLE_TASKS[@]}")
+
+for abi in $ABIS; do
   mod="$(module_for_abi "$abi")"
   AAR="$(find "$YTDLP_ANDROID_DIR/$mod/build/outputs/aar" -maxdepth 1 -name '*release*.aar' 2>/dev/null | head -1)"
   [ -n "$AAR" ] || die "no release AAR found under $YTDLP_ANDROID_DIR/$mod/build/outputs/aar"

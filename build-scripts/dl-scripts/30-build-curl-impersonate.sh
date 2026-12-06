@@ -44,6 +44,7 @@ build_curl_impersonate_for_abi() {
   rm -rf "$build_dir" "$install_dir"
 
   log "Configuring curl-impersonate for $abi (ANDROID_ABI=$cmake_abi)"
+  PKG_CONFIG_LIBDIR="$build_dir/deps/install/lib/pkgconfig" \
   cmake \
     -S "$CURL_IMPERSONATE_DIR" \
     -B "$build_dir" \
@@ -56,8 +57,9 @@ build_curl_impersonate_for_abi() {
     -DUSE_LIBIDN2=OFF \
     -DCURL_IMPERSONATE_CXX_RUNTIME_LIBRARY=c++
 
+  PKG_CONFIG_LIBDIR="$build_dir/deps/install/lib/pkgconfig" \
   cmake --build "$build_dir" --parallel "$(nproc)" \
-    || { warn "high parallelism failed, retrying with --parallel 4"; cmake --build "$build_dir" --parallel 4; }
+    || { warn "high parallelism failed, retrying with --parallel 4"; PKG_CONFIG_LIBDIR="$build_dir/deps/install/lib/pkgconfig" cmake --build "$build_dir" --parallel 4; }
 
   
   

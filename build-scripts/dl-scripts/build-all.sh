@@ -28,5 +28,4 @@ for stage in "${STAGES[@]}"; do
 done
 
 echo
-echo "All stages complete. Run scripts/95-verify-payloads.sh with a device"
-echo "attached to run the on-device verification matrix."
+echo "All build stages complete."

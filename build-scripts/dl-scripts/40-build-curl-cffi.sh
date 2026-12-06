@@ -199,7 +199,7 @@ build_curl_cffi_cibuildwheel() {
 
 
 generate_termux_curl_cffi_package() {
-  local abi="$1" machine="$2"
+  local abi="$1" machine="$2" pointer_size="$3"
   local impersonate_lib_dir; impersonate_lib_dir="$(curl_impersonate_lib_dir "$abi")"
   local impersonate_deps_dir; impersonate_deps_dir="$(curl_impersonate_deps_dir "$abi")"
 
@@ -263,7 +263,7 @@ termux_step_make() {
     export CIBW_PLATFORM=android
 
     export CURL_CFFI_TARGET_MACHINE="$machine"
-    export CURL_CFFI_TARGET_POINTER_SIZE=32
+    export CURL_CFFI_TARGET_POINTER_SIZE="$pointer_size"
     export LDFLAGS="\${LDFLAGS} -lm"
 
     cross-python setup.py bdist_wheel --dist-dir "\$TERMUX_PKG_TMPDIR/wheel"
@@ -280,11 +280,12 @@ EOF_BUILD
 }
 
 build_curl_cffi_termux_fallback() {
-  local abi="$1" machine="$2"
+  local abi="$1" machine="$2" pointer_size="$3"
   local termux_arch; termux_arch="$(abi_termux_arch "$abi")"
 
+  rm -rf "$WHEELHOUSE_DIR/curl_cffi-$abi"
   log "Building curl_cffi for $abi ($termux_arch) with Termux cross-Python"
-  generate_termux_curl_cffi_package "$abi" "$machine"
+  generate_termux_curl_cffi_package "$abi" "$machine" "$pointer_size"
   termux_build_package "$termux_arch" python-curl-cffi-android -f
 
   local deb
@@ -331,25 +332,15 @@ build_curl_cffi_for_abi() {
   local abi="$1"
   case "$abi" in
     arm64-v8a)
-      local wheel
-      if [ "$ARM64_USE_OFFICIAL_CURL_CFFI" = "1" ]; then
-        wheel="$(fetch_curl_cffi_official_wheel "$abi")"
-        require_file "$wheel" "curl_cffi official wheel for $abi"
-      else
-        wheel="$(build_curl_cffi_cibuildwheel "$abi" arm64_v8a)"
-        require_file "$wheel" "curl_cffi built wheel for $abi"
-      fi
-      log "curl_cffi for $abi: $wheel"
-      publish_curl_cffi_wheel "$abi" "$wheel"
+      build_curl_cffi_termux_fallback "$abi" aarch64 64
+      publish_curl_cffi_termux_pkg "$abi"
       ;;
     x86_64)
-      local wheel; wheel="$(build_curl_cffi_cibuildwheel "$abi" x86_64)"
-      require_file "$wheel" "curl_cffi built wheel for $abi"
-      log "curl_cffi for $abi: $wheel"
-      publish_curl_cffi_wheel "$abi" "$wheel"
+      build_curl_cffi_termux_fallback "$abi" x86_64 64
+      publish_curl_cffi_termux_pkg "$abi"
       ;;
     armeabi-v7a)
-      build_curl_cffi_termux_fallback "$abi" armv7l
+      build_curl_cffi_termux_fallback "$abi" armv7l 32
       publish_curl_cffi_termux_pkg "$abi"
       ;;
     *) die "unknown ABI: $abi" ;;
