@@ -29,7 +29,7 @@
 | QuickJS-NG        |             v0.18.0 |
 | Aria2-Next        |             v3.0.10 |
 | FFmpeg            |              v9.0.2 |
-| Python            |            v3.14.6 |
+| Python            |            v3.14.10 |
 | libffi            |              v3.8.0 |
 | Android API Level |                  24 |
 | Android NDK       | r30 (30.0.16248370) |
@@ -37,8 +37,7 @@
 | Curl-CFFI         |            0.17.0b2 |
 | Mutagen           |              1.48.1 |
 | Certifi           |          2026.10.23 |
-| cibuildwheel      |               4.3.5 |
-| Termux Host LLVM  |                  21 |
+| Termux Host LLVM  | 14–21 (auto-detected) |
 
 > [!NOTE]
 > All of these versions will probably be changed as part of a monthly update cycle.

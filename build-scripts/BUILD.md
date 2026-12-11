@@ -9,21 +9,21 @@ This document will teach you what the *build.tar.gz* does and how to build all t
 
 You need a bunch of software to execute these commands, like having **Java** installed and setting it in your "**.bashrc**" file, I strongly suggest using **Java** 21 from **Temurin**!
 
-Also you need docker installed, as its crucial to use, fetch, cross-compile, and do the magic that is needed for the scripts to work, something like:
+Builds run directly on the host machine using **termux-packages**'s `./build-package.sh` (tested on the **F-Droid** build server).
 
+Because **Termux** installs build files into its Android prefix during cross-compilation, you first need to create `/data/data/com.termux/files/usr` and make `/data` writable by your user:
+
+```bash
+sudo mkdir -p /data/data/com.termux/files/usr
+sudo chown -R "$(id -un):$(id -gn)" /data
 ```
-sudo apt install -y docker.io
-```
 
-For **Ubuntu** systems, I assume you can replace "apt" with "dnf" for example.
+Also, the scripts assume a bunch of host tools are installed. Just to be *really* sure, here is all the software you need (for **Debian**/**Ubuntu** systems; on **Fedora** you can replace `apt` with `dnf`):
 
-Also the scripts do need a bunch of software that assumes you installed, but just to be *really* sure, here is all the software you need:
-
-```
+```bash
 sudo apt update
 
 sudo apt install -y \
-    docker.io \
     git \
     python3 \
     python3-pip \
@@ -31,12 +31,15 @@ sudo apt install -y \
     cmake \
     ninja-build \
     build-essential \
+    clang \
+    lld \
     binutils \
-    adb \
     curl \
     coreutils \
     dpkg-dev \
     patchelf \
+    patch \
+    jq \
     meson \
     nasm \
     file \
@@ -52,7 +55,10 @@ sudo apt install -y \
     perl
 ```
 
-Then you can just copy and paste these commands, run them, and then run the "**./build-all**" script and face no issues (hopefully). These were installed and built on **Fedora 45** and **Ubuntu 24**, switch from **apt** do **dnf** should be seamless.
+> [!NOTE]
+> The scripts require a versioned host Clang (`clang-N` / `clang++-N`, anywhere from **14** to **21**) alongside `lld`. `common.sh` automatically detects the newest versioned Clang installed on your system, or you can override it with `TERMUX_HOST_LLVM_MAJOR_VERSION`. If you also want to run the optional on-device verification script (`95-verify-payloads.sh`), install `adb` as well.
+
+Then you can just copy and paste these commands, run them, and then run the "**./build-all.sh**" script and face no issues (hopefully). This setup was tested on the **F-Droid** build server (**Debian**), and switching from `apt` to `dnf` on **Fedora** should be seamless.
 
 ## Components
 
@@ -64,7 +70,7 @@ The folder has a bunch of steps, all of which will be explained.
 
 This script prepares the entire **Android** cross-compilation environment, and it is the first script that must run. You don't need to run it manually however, as `build-all.sh` does that automatically.
 
-The script downloads (or updates) the pinned **Termux** packages repository, applies the custom **Termux** patches on top of it, then prepares the **Android NDK**. It also checks that **Java**, **Docker**, **CMake**, **Ninja** and the other dependencies are available, installs the required **Python** build tools, and downloads the pinned **Termux Docker** builder image. Finally, it records every build version and its provenance in `out/build-provenance.env`.
+The script checks that **Java**, **CMake**, **Ninja**, host **Clang**/**LLD**, `jq`, `patch`, and the other required host dependencies are available, and verifies that `/data/data/com.termux/files/usr` exists and is writable by the current user for host **Termux** package builds. It then downloads (or updates) the pinned **Termux** packages repository, applies the custom **Termux** patches on top of it, and prepares/verifies the pinned **Android NDK** (`r30`). Finally, it records every build version and its provenance in `out/build-provenance.env`.
 
 
 #### 10-build-libffi.sh
@@ -78,7 +84,7 @@ The script builds the **Termux** `libffi` package for every ABI, then extracts t
 
 This script builds **CFFI**, the **Python** package that allows Python code to call native C libraries.
 
-The script downloads a pinned **CFFI** source release and verifies its SHA-256 checksum, then patches the build configuration so it uses the **libffi** compiled in stage 10. Android wheels are built for the supported architectures, with a **Termux** cross-build fallback for the 32-bit ones. Finally, **libffi** is bundled into the **CFFI** package and its runtime library search path is fixed, so the package finds it once it's inside your app. Its output is injected into the **Python** runtime later, in stage 50.
+The script downloads a pinned **CFFI** source release and verifies its SHA-256 checksum, then builds **CFFI** for every supported ABI using **Termux** cross-Python (`python-cffi-android`) against the **libffi** compiled in stage 10. Finally, it extracts the generated `.deb`, bundles **libffi** into `cffi.libs`, and sets the runtime library search path (`$ORIGIN/cffi.libs`) so the package finds it once it's inside your app. Its output is injected into the **Python** runtime later, in stage 50.
 
 
 #### 30-build-curl-impersonate.sh
@@ -92,7 +98,7 @@ The script downloads a pinned source commit, then cross-compiles the native libr
 
 As the name suggests, this builds **Curl-Cffi**. This is particularly important for **yt-dlp** because it provides browser-like HTTP requests and TLS fingerprint impersonation.
 
-The script downloads and checks out the pinned **curl_cffi** source, then modifies its build process to include the **Curl-Impersonate** static dependencies from stage 30. Android **Python** wheels are built for the supported 64-bit architectures, while the 32-bit architectures use **Termux** package builds instead. The resulting wheels or packaged **Python** modules are then published, and stage 50 installs the result into **Python**.
+The script downloads and checks out the pinned **curl_cffi** source, then modifies its build process to include the **Curl-Impersonate** static dependencies from stage 30. It builds **curl_cffi** for all supported ABIs (`arm64-v8a`, `armeabi-v7a`, and `x86_64`) via **Termux** cross-Python package builds (`python-curl-cffi-android`). The resulting `.deb` packages and extracted site-packages tarballs are then published, and stage 50 installs the result into **Python**.
 
 
 #### 50-build-python.sh
@@ -134,7 +140,7 @@ What the script does is that it installs a custom **Termux** package recipe, sin
 
 #### 90-install-payloads.sh
 
-This is the final-ish step, as it combines all previously built components into an Android Gradle project: it copies **Python** and standalone **QuickJS-NG** (`libqjs-cli.so`) into the module's `jniLibs` (`natives` and `natives-x86_64`), copies **ffmpeg** and **ffprobe** and packages their shared libraries plus `libc++_shared.so` into a per-ABI BCJ-filtered `libffmpeg.tar.xz.so` archive, installs the native `libaria2c.so` executable, removes stale native libraries from previous builds (including legacy `libqjs.so` and `.zip.so` files), runs Gradle clean, builds the release AARs, and checks that all expected ABI libraries exist inside the AARs.
+This is the final-ish step, as it combines all previously built components into an Android Gradle project: it copies **Python** and standalone **QuickJS-NG** (`libqjs-cli.so`) into the module's `jniLibs` (`natives` and `natives-x86_64`), copies **ffmpeg** and **ffprobe** and packages their shared libraries plus `libc++_shared.so` into a per-ABI BCJ-filtered `libffmpeg.tar.xz.so` archive, installs the native `libaria2c.so` executable, removes stale native libraries from previous builds (including legacy `libqjs.so` and `.zip.so` files), runs Gradle clean and builds the release AARs for the modules matching the configured `ABIS`, and checks that all expected ABI libraries exist inside the AARs.
 
 When invoked via `build-all.sh`, it requires every component to be freshly built in `out/`. When invoked standalone or via `dev-run.sh`, it supports partial installations using `ONLY_*` flags (or automatically keeps the existing `jniLibs` files for components not present in `out/`, unless `STRICT_PARTIAL=1` is set) and prints a summary banner of any skipped components before and after the Gradle build.
 
@@ -155,7 +161,7 @@ Not everything in the folder is a numbered build stage. These files aren't stage
 
 This is the central configuration file, and the most important one here. Without it, most of the numbered scripts cannot work.
 
-It defines the repository locations, the **Android NDK** locations, the **Java** configuration, the API level (currently 24), the target architectures, every pinned source version and commit, the **Docker** image and its build configuration, and the runtime output locations. It also holds the shared helpers: the ABI conversion functions, **Python** version detection, the **Termux** package build functions, and the **ELF** RUNPATH relocation and verification.
+It defines the repository locations, the **Android NDK** locations, the **Java** configuration, the API level (currently 24), the target architectures, every pinned source version and commit, host **LLVM** version auto-detection (`TERMUX_HOST_LLVM_MAJOR_VERSION`), and the runtime output locations. It also holds the shared helpers: the ABI conversion functions, **Python** version detection, direct host **Termux** package build functions (`./build-package.sh`), and the **ELF** RUNPATH relocation and verification.
 
 
 #### build-all.sh
@@ -228,15 +234,16 @@ This folder contains the custom **Termux** build recipe for **Aria2-Next**, whic
 
 #### patches/termux/
 
-This folder contains five modifications to the upstream **Termux** packages repository:
+This folder contains six modifications to the upstream **Termux** packages repository:
 
-| Patch                                        | What it does                                                                            |
-| :------------------------------------------- | :-------------------------------------------------------------------------------------- |
-| `0001-materialize-ndk-toolchain.patch`       | Adjusts Termux's NDK toolchain setup, removing its `fuse-overlayfs` mounting path.      |
-| `0002-xcb-proto-target-python-cleanup.patch` | Corrects Python bytecode cleanup in the `xcb-proto` package build.                      |
-| `0003-host-python-preserve-path.patch`       | Preserves the host executable `PATH` during a Python build installation.                |
-| `0004-python-skip-autoreconf.patch`          | Prevents an unnecessary `autoreconf` invocation during Termux Python compilation.       |
-| `0005-libxml2-disable-docs.patch`            | Disables `libxml2` documentation generation and removes unnecessary build dependencies. |
+| Patch                                        | What it does                                                                                             |
+| :------------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `0001-materialize-ndk-toolchain.patch`       | Adjusts Termux's NDK toolchain setup, removing its `fuse-overlayfs` mounting path.                       |
+| `0002-xcb-proto-target-python-cleanup.patch` | Corrects Python bytecode cleanup in the `xcb-proto` package build.                                       |
+| `0003-host-python-preserve-path.patch`       | Preserves the host executable `PATH` during a Python build installation.                                 |
+| `0004-python-skip-autoreconf.patch`          | Prevents an unnecessary `autoreconf` invocation during Termux Python compilation.                        |
+| `0005-libxml2-disable-docs.patch`            | Disables `libxml2` documentation generation and removes unnecessary build dependencies.                  |
+| `0006-build-elf-cleaner-from-source.patch`   | Compiles `termux-elf-cleaner` from its pinned source tarball instead of downloading a prebuilt binary.   |
 
 
 > [!NOTE]
@@ -264,4 +271,4 @@ These are packaged into the release AAR under `jni/<ABI>/`.
 
 One last thing, although I have tested these to death, you might face a problem, as everything in life, report it please! Tho for the sake of transparency, I am a Kotlin developer and a TypeScript dabbler, anything but a shell script master, these scripts were created using AI tools, although I did my best to check if they have any issues, and they probably have an issue, you can always report it as a ticket and I will do my best to solve it.
 
-I heard that in Belgium in the 2003, a woman had an unexpectedly successful election campaign, a 4000-ish vote suddenly gained, even tho she wasn't the most well known, as much as she wanted to believe, it wasn't because she was a great candidate, but because a flipped a value somewhere in the software that was that was counting the votes, was affected and gave her an unreasonable number, turns out that it was a **COSMIC RAY** (look these up, crazy stuff) somehow effected that software to do the flipping, and sadly, she didn't win, it was corrected ( rigged in my book, the universe chose her!), how is that relevant to this? **STUFF BREAKS ALL THE TIME**, even stuff that should't or technically can't (and i thought it was funny).
+I heard that in Belgium in the 2003, a woman had an unexpectedly successful election campaign, a 4000-ish vote suddenly gained, even tho she wasn't the most well known, as much as she wanted to believe, it wasn't because she was a great candidate, but because a flipped a value somewhere in the software that was counting the votes, was affected and gave her an unreasonable number, turns out that it was a **COSMIC RAY** (look these up, crazy stuff) somehow effected that software to do the flipping, and sadly, she didn't win, it was corrected ( rigged in my book, the universe chose her!), how is that relevant? **STUFF BREAKS ALL THE TIME**, even stuff that shouldn't or technically can't (and i thought it was funny).

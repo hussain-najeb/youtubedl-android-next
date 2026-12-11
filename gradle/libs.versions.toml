@@ -21,8 +21,8 @@ vanniktech-maven-publish = "0.37.0"
 ktlint = "14.2.0"
 
 # fallback version when no v* git tag is present (normally derived from git tag)
-appversion = "0.2.0"
-natives = "0.1.0"
+appversion = "1.0.0"
+natives = "0.1.5"
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
